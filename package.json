@@ -1,0 +1,11 @@
+{
+  "name": "@rbviv-systems/github-marketplace-security-runner-guard",
+  "version": "2.0.0",
+  "description": "Stateless GitHub Marketplace app enforcing post-April-21-2026 Org Code Security Configurations and polling Sept-2026 runner deprecations",
+  "author": "RBVIV Systems <ops@rbviv-x402.workers.dev> (https://github.com/raybv-iv)",
+  "license": "Commercial",
+  "main": "src/app.js",
+  "scripts": {
+    "test": "node --test tests/githubApp.test.js"
+  }
+}

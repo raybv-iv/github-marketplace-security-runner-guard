@@ -1,0 +1,45 @@
+{
+  "name": "RBVIV Org Security & Runner Deprecation Guard",
+  "publisher": "RBVIV Systems",
+  "support_email": "ops@rbviv-x402.workers.dev",
+  "publisher_url": "https://github.com/raybv-iv",
+  "marketplace_economics": {
+    "platform_fee_pct": 5.0,
+    "publisher_net_keep_pct": 95.0,
+    "hosting": "Stateless Webhook Worker ($0 idle cost)"
+  },
+  "regulatory_anchors": [
+    "Post-April-21-2026 GitHub Organization Code Security Configuration auto-attachment",
+    "September-2026 REST API GET /actions/runners/deprecations/{version} polling & SARIF check runs"
+  ],
+  "plans": [
+    {
+      "slug": "free-open-source",
+      "monthly_cents": 0,
+      "max_repos": 5
+    },
+    {
+      "slug": "team-guard",
+      "monthly_cents": 2900,
+      "max_repos": 100
+    },
+    {
+      "slug": "enterprise-fleet",
+      "monthly_cents": 9900,
+      "max_repos": 5000
+    }
+  ],
+  "webhook_events": [
+    "repository",
+    "organization",
+    "workflow_job",
+    "marketplace_purchase"
+  ],
+  "permissions": {
+    "administration": "write",
+    "security_events": "read",
+    "organization_self_hosted_runners": "read",
+    "checks": "write",
+    "metadata": "read"
+  }
+}
