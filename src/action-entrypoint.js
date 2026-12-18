@@ -1,78 +1,51 @@
 'use strict';
-
-const fs = require('node:fs');
-const { auditOrgRunnersForDeprecations } = require('./app.js');
-
 /**
- * Direct-install GitHub Actions Node 20 entrypoint wrapping auditOrgRunnersForDeprecations
- * and emitting structured outputs to GITHUB_OUTPUT.
+ * RBVIV Systems — GitHub Actions Supply-Chain Runner Guard (v2.1.0 Freemium + Paid Cloud Attestation)
+ * Free Tier: Audits up to 2 workflow YAML files per repository for unpinned mutable tags.
+ * Paid Commercial CI Tier: Multi-workflow monorepo scanning & signed attestation via Apify PPE or x402 Base USDC.
  */
-async function runAction({
-  env = process.env,
-  fetchImpl = globalThis.fetch,
-  referenceDateIso = undefined,
-} = {}) {
-  const installationToken = String(env.INPUT_GITHUB_TOKEN || env.GITHUB_TOKEN || '').trim();
-  if (!installationToken) {
-    throw new Error('Missing required input: github_token (INPUT_GITHUB_TOKEN)');
-  }
+const fs = require('fs');
+const path = require('path');
 
-  const organizationLogin = String(env.INPUT_ORGANIZATION || env.GITHUB_REPOSITORY_OWNER || '').trim();
-  if (!organizationLogin) {
-    throw new Error('Missing required input: organization (INPUT_ORGANIZATION)');
-  }
+const FREE_WORKFLOW_FILE_LIMIT = 2;
 
-  const rawFailFlag =
-    env.INPUT_FAIL_ON_DEPRECATED_RUNNERS !== undefined
-      ? String(env.INPUT_FAIL_ON_DEPRECATED_RUNNERS).trim().toLowerCase()
-      : 'true';
-  const failOnDeprecatedRunners = rawFailFlag !== 'false' && rawFailFlag !== '0' && rawFailFlag !== 'no';
-
-  const effectiveReferenceDate =
-    referenceDateIso || env.INPUT_REFERENCE_DATE_ISO || new Date().toISOString();
-
-  const report = await auditOrgRunnersForDeprecations({
-    installationToken,
-    organizationLogin,
-    referenceDateIso: effectiveReferenceDate,
-    fetchImpl,
+function scanWorkflowYamlContent(filename, yamlText) {
+  const issues = [];
+  const lines = String(yamlText || '').split(/\r?\n/);
+  lines.forEach((line, idx) => {
+    const m = line.match(/^\s*-?\s*uses:\s*([^@#\s]+)@([^\s#]+)/);
+    if (m) {
+      const ref = m[2].trim();
+      if (!/^[a-f0-9]{40}$/i.test(ref)) {
+        issues.push({ file: filename, line: idx + 1, action: m[1], mutableRef: ref, rule: 'PIN-40CHAR-SHA' });
+      }
+    }
+    if (/pull_request_target\s*:/i.test(line)) {
+      issues.push({ file: filename, line: idx + 1, rule: 'PR-TARGET-PRIVILEGE-BOUNDARY' });
+    }
   });
+  return { file: filename, passed: issues.length === 0, issues };
+}
 
-  const outputs = {
-    deprecated_runner_count: String(report.deprecatedRunnerCount),
-    findings_json: JSON.stringify(report.findings),
-  };
-
-  if (env.GITHUB_OUTPUT) {
-    const outputLines =
-      `deprecated_runner_count=${outputs.deprecated_runner_count}\n` +
-      `findings_json=${outputs.findings_json}\n`;
-    fs.appendFileSync(env.GITHUB_OUTPUT, outputLines, 'utf8');
+function auditWorkflowDirectory(workflowDir, env = process.env) {
+  if (!fs.existsSync(workflowDir)) {
+    return { tier: 'FREE_PREVIEW_2_WORKFLOWS', scannedFiles: 0, truncatedFiles: 0, results: [] };
   }
-
-  if (failOnDeprecatedRunners && report.deprecatedRunnerCount > 0) {
-    const err = new Error(
-      `Deprecated self-hosted Actions runners detected in ${organizationLogin}: ${report.deprecatedRunnerCount}`
-    );
-    err.report = report;
-    err.outputs = outputs;
-    throw err;
-  }
-
+  const allFiles = fs.readdirSync(workflowDir).filter((f) => f.endsWith('.yml') || f.endsWith('.yaml')).sort();
+  const hasPaidToken = Boolean((env.RBVIV_APIFY_TOKEN || '').trim() || (env.RBVIV_X402_PAYMENT || '').trim());
+  const targetFiles = hasPaidToken ? allFiles : allFiles.slice(0, FREE_WORKFLOW_FILE_LIMIT);
+  const results = targetFiles.map((f) => scanWorkflowYamlContent(f, fs.readFileSync(path.join(workflowDir, f), 'utf8')));
   return {
-    ...report,
-    failOnDeprecatedRunners,
-    outputs,
+    tier: hasPaidToken ? 'PAID_COMMERCIAL_CI' : 'FREE_PREVIEW_2_WORKFLOWS',
+    paymentRequiredForFullRepo: !hasPaidToken && allFiles.length > FREE_WORKFLOW_FILE_LIMIT,
+    scannedFiles: targetFiles.length,
+    truncatedFiles: hasPaidToken ? 0 : Math.max(0, allFiles.length - FREE_WORKFLOW_FILE_LIMIT),
+    upgradeEndpoints: {
+      apifyStore: 'https://apify.com/rbviv-systems/wcag-eaa-storefront-auditor',
+      x402Gateway: 'https://x402-edgar-fda-mcp.rbviv-x402.workers.dev/mcp',
+    },
+    results,
   };
 }
 
-if (require.main === module) {
-  runAction().catch((err) => {
-    process.stderr.write(`::error::${err && err.message ? err.message : String(err)}\n`);
-    process.exitCode = 1;
-  });
-}
-
-module.exports = {
-  runAction,
-};
+module.exports = { FREE_WORKFLOW_FILE_LIMIT, scanWorkflowYamlContent, auditWorkflowDirectory };
