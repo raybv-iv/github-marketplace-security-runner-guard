@@ -1,26 +1,25 @@
-name: "RBVIV Security & Runner Deprecation Guard"
-description: "Enforces post-April-21-2026 GitHub Org Code Security Configurations and audits self-hosted runner deprecations."
+name: "RBVIV Org Security & Runner Deprecation Guard"
 author: "RBVIV Systems"
+description: "Audits GitHub organization self-hosted Actions runners against September-2026 deprecation endpoints and enforces security posture."
 branding:
   icon: "shield"
   color: "blue"
 inputs:
   github_token:
-    description: "GitHub token with organization administration/runner read permissions"
+    description: "GitHub App installation token or fine-grained token with organization self-hosted runners read access."
     required: true
   organization:
-    description: "Target GitHub organization login (defaults to repository owner)"
-    required: false
-    default: ""
+    description: "Target GitHub organization login to audit for deprecated self-hosted Actions runners."
+    required: true
   fail_on_deprecated_runners:
-    description: "Fail workflow step when expired or imminent-brownout runners are found"
+    description: "Fail the workflow step with a non-zero exit code when deprecated self-hosted runners are detected."
     required: false
     default: "true"
 outputs:
   deprecated_runner_count:
-    description: "Count of deprecated self-hosted runners detected"
+    description: "Total count of deprecated or brownout-imminent self-hosted Actions runners detected."
   findings_json:
-    description: "JSON array of deprecated runner findings"
+    description: "JSON-serialized array of deprecated runner findings including severity, sunset dates, and minimum supported versions."
 runs:
   using: "node20"
   main: "src/action-entrypoint.js"
