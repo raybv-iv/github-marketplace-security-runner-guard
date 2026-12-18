@@ -3,38 +3,76 @@
 const fs = require('node:fs');
 const { auditOrgRunnersForDeprecations } = require('./app.js');
 
-async function runAction(env = process.env, fetchImpl = globalThis.fetch) {
-  const token = env.INPUT_GITHUB_TOKEN || env.GITHUB_TOKEN || '';
-  const org = env.INPUT_ORGANIZATION || (env.GITHUB_REPOSITORY ? env.GITHUB_REPOSITORY.split('/')[0] : '');
-  const failOnDeprecated = String(env.INPUT_FAIL_ON_DEPRECATED_RUNNERS || 'true').toLowerCase() === 'true';
-
-  if (!token || !org) {
-    throw new Error('Both github_token and organization (or GITHUB_REPOSITORY) are required.');
+/**
+ * Direct-install GitHub Actions Node 20 entrypoint wrapping auditOrgRunnersForDeprecations
+ * and emitting structured outputs to GITHUB_OUTPUT.
+ */
+async function runAction({
+  env = process.env,
+  fetchImpl = globalThis.fetch,
+  referenceDateIso = undefined,
+} = {}) {
+  const installationToken = String(env.INPUT_GITHUB_TOKEN || env.GITHUB_TOKEN || '').trim();
+  if (!installationToken) {
+    throw new Error('Missing required input: github_token (INPUT_GITHUB_TOKEN)');
   }
 
+  const organizationLogin = String(env.INPUT_ORGANIZATION || env.GITHUB_REPOSITORY_OWNER || '').trim();
+  if (!organizationLogin) {
+    throw new Error('Missing required input: organization (INPUT_ORGANIZATION)');
+  }
+
+  const rawFailFlag =
+    env.INPUT_FAIL_ON_DEPRECATED_RUNNERS !== undefined
+      ? String(env.INPUT_FAIL_ON_DEPRECATED_RUNNERS).trim().toLowerCase()
+      : 'true';
+  const failOnDeprecatedRunners = rawFailFlag !== 'false' && rawFailFlag !== '0' && rawFailFlag !== 'no';
+
+  const effectiveReferenceDate =
+    referenceDateIso || env.INPUT_REFERENCE_DATE_ISO || new Date().toISOString();
+
   const report = await auditOrgRunnersForDeprecations({
-    installationToken: token,
-    organizationLogin: org,
-    referenceDateIso: new Date().toISOString(),
+    installationToken,
+    organizationLogin,
+    referenceDateIso: effectiveReferenceDate,
     fetchImpl,
   });
 
+  const outputs = {
+    deprecated_runner_count: String(report.deprecatedRunnerCount),
+    findings_json: JSON.stringify(report.findings),
+  };
+
   if (env.GITHUB_OUTPUT) {
-    fs.appendFileSync(env.GITHUB_OUTPUT, `deprecated_runner_count=${report.deprecatedRunnerCount}\n`);
-    fs.appendFileSync(env.GITHUB_OUTPUT, `findings_json=${JSON.stringify(report.findings)}\n`);
+    const outputLines =
+      `deprecated_runner_count=${outputs.deprecated_runner_count}\n` +
+      `findings_json=${outputs.findings_json}\n`;
+    fs.appendFileSync(env.GITHUB_OUTPUT, outputLines, 'utf8');
   }
 
-  if (failOnDeprecated && report.deprecatedRunnerCount > 0) {
-    process.exitCode = 1;
+  if (failOnDeprecatedRunners && report.deprecatedRunnerCount > 0) {
+    const err = new Error(
+      `Deprecated self-hosted Actions runners detected in ${organizationLogin}: ${report.deprecatedRunnerCount}`
+    );
+    err.report = report;
+    err.outputs = outputs;
+    throw err;
   }
-  return report;
+
+  return {
+    ...report,
+    failOnDeprecatedRunners,
+    outputs,
+  };
 }
 
 if (require.main === module) {
   runAction().catch((err) => {
-    console.error(err.message || err);
+    process.stderr.write(`::error::${err && err.message ? err.message : String(err)}\n`);
     process.exitCode = 1;
   });
 }
 
-module.exports = { runAction };
+module.exports = {
+  runAction,
+};
